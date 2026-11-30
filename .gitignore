@@ -1,0 +1,12 @@
+.venv
+.vscode
+build
+dist
+configs
+databases
+*.env
+*.bat
+*.exe
+*.db
+*.spec
+db_stuff.py
