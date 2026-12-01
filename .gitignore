@@ -4,6 +4,7 @@ build
 dist
 configs
 databases
+emotes
 *.env
 *.bat
 *.exe
