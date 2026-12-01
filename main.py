@@ -421,6 +421,8 @@ async def _help_autocomplete(interaction: discord.Interaction, text: str):
         app_commands.Choice(name='outofstock', value='outofstock'),
         app_commands.Choice(name='listshops', value='listshops'),
         app_commands.Choice(name='topcustomers', value='topcustomers'),
+        app_commands.Choice(name='setlogchannel', value='setlogchannel'),
+        app_commands.Choice(name='setvotechannel', value='setvotechannel')
     ]
 
 #    {[=== MISC. ===]}
@@ -502,7 +504,7 @@ async def help(interaction: discord.Interaction, command: str = 'none'):
     help_messages = {
         'None': [
             '**GENERAL**',
-            'To receive shop logs, ensure a server admin has run the `/logchannel` command in the channel that you wish to receive logs in.',
+            'To receive shop logs, ensure a server admin has run the `/setlogchannel` command in the channel that you wish to receive logs in.',
             'If you want a detailed description of a given command, run `/help command:[command name]`'
         ],
         'register': [
@@ -567,6 +569,18 @@ async def help(interaction: discord.Interaction, command: str = 'none'):
             '***end_date***\nOptional. DD/MM/YYYY. The date to end counting data from. Default value is the end of records.',
             '**EXAMPLE USAGE**',
             '`/topcustomers name:ALL criteria:Gold Spent amount:20 start_date:1/9/2026 end_date:14/9/2026`'
+        ],
+        'setlogchannel': [
+            '** COMMAND: `setlogchannel`**',
+            'Sets the channel where shop transaction logs are sent to the channel it is used in. Can only be used by a server member with Administrator permissions.',
+            '**EXAMPLE USAGE**',
+            '`/setlogchannel`'
+        ],
+        'setvotechannel': [
+            '** COMMAND: `setvotechannel`**',
+            'Sets the channel where vote party logs are sent to the channel it is used in. Can only be used by a server member with Administrator permissions.',
+            '**EXAMPLE USAGE**',
+            '`/setvotechannel`'
         ]
     }
     msg = help_messages[command] if command in help_messages else help_messages['None']
