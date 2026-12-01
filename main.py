@@ -23,14 +23,12 @@ load_dotenv('tokens.env')
 API_SERVER_URL  = "https://api.earthmc.net/v4/"
 API_PLAYER_URL  = "https://api.earthmc.net/v4/players"
 API_SHOP_URL    = "https://api.earthmc.net/v4/shop"
-SHOP_EVENTS_URL = "https://api.earthmc.net/v4/events?listen=ShopOutOfStock,ShopOutOfSpace,ShopOutOfGold,ShopSoldItem"
+SHOP_EVENTS_URL = "https://api.earthmc.net/v4/events?listen=ShopOutOfStock,ShopOutOfSpace,ShopOutOfGold,ShopSoldItem,ShopBoughtItem"
 
 GLOBAL_EMC_API_KEY = os.getenv('EMC_API_KEY')
 
 SSE_USERS_TO_CONNECT = []
 SSE_DISCONNECTED_USERS = []
-
-GUILD = discord.Object(id=1505666720977653800)
 
 EMOTE_GOLD = '<:gold:1505697110497034320>'
 EMOTE_MINECRAFT = '<:minecraft:1505721038682722454>'
