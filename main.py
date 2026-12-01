@@ -32,9 +32,6 @@ SSE_DISCONNECTED_USERS = []
 
 GUILD = discord.Object(id=1505666720977653800)
 
-VOTE_PARTY_CHANNEL_ID = 1508611722808655912
-VOTE_PARTY_CHANNEL: discord.TextChannel
-
 EMOTE_GOLD = '<:gold:1505697110497034320>'
 EMOTE_MINECRAFT = '<:minecraft:1505721038682722454>'
 EMOTE_DISCORD = '<:discord:1505721255284838450>'
@@ -302,6 +299,50 @@ def get_guilds_user_registered_in(discord_id: int = 0, minecraft_username: str =
     
     return guilds_registered_in
 
+async def send_message_to_all_servers(message: str, channel_name: str, delete_after: int | float | None = None):
+    """Sends a message to all valid servers in their given channels:
+            
+        ### Args:
+            **channel_name** *(str)* "shop" or "vote"
+        """
+    
+    match channel_name:
+        case 'shop':
+            channel_name = 'shop_log_channel_id'
+        case 'vote':
+            channel_name = 'vote_party_channel_id'
+        case _:
+            log(f'Invalid channel to broadcast to.')
+            return False
+    
+    guilds = os.listdir('configs')
+    for guild in guilds:
+        channel_id = int(read_config(int(guild[:-4]))[channel_name])
+        
+        if channel_id == -1:
+            continue
+        
+        # try to get channel without API call first
+        channel = bot.get_channel(channel_id)
+        if channel == None:
+            try:
+                channel = await bot.fetch_channel(channel_id)
+            except discord.NotFound as e:
+                continue
+        
+        # ensure channel is a TextChannel
+        if not isinstance(channel, discord.TextChannel):
+            continue
+        
+        try:
+            if delete_after != None:
+                await channel.send(content=message, delete_after=delete_after)
+            else:
+                await channel.send(content=message)
+        except Exception as e:
+            log(e)
+            continue
+    return True
 
 #    {[=== CONFIG HELPERS ===]}
 
@@ -310,6 +351,9 @@ def create_config(guild_id: int):
     config['Shop'] = {
         'shop_log_channel_id': '-1'
     }
+    config['General'] = {
+        'vote_party_channel_id': '-1'
+    }
     with open(f'configs/{guild_id}.ini', 'w') as configfile:
         config.write(configfile)
 
@@ -317,7 +361,8 @@ def read_config(guild_id: int):
     config = configparser.ConfigParser()
     config.read(f'configs/{guild_id}.ini')
     return {
-        'shop_log_channel_id': config.getint('Shop', 'shop_log_channel_id')
+        'shop_log_channel_id': config.getint('Shop', 'shop_log_channel_id'),
+        'vote_party_channel_id': config.getint('General', 'vote_party_channel_id')
     }
 
 def edit_config(guild_id: int, *args: tuple[str, str, Any]):
@@ -412,11 +457,13 @@ def log(*content):
 
 #    {[=== SERVER SETUP ===]}
 
-# change logging channel
-@bot.tree.command(name='logchannel', description='Sets the shop logging channel to the current channel')
+# change shop logging channel
+@bot.tree.command(name='setlogchannel', description='Sets the shop logging channel to the current channel')
 @commands.has_guild_permissions(administrator=True)
 async def change_log_channel(interaction: discord.Interaction):
-    if interaction.guild_id is None: return
+    if interaction.guild_id is None:
+            await interaction.response.send_message(f'Command was not used inside of a server. Enter a text channel in a server and try again.', ephemeral=True)
+            return
     
     try:
         if interaction.channel_id is None:
@@ -428,7 +475,27 @@ async def change_log_channel(interaction: discord.Interaction):
         await interaction.response.send_message(f'Successfully updated the logging channel to <#{interaction.channel_id}>')
     except Exception as e:
         log(f'ERROR CHANGING LOG CHANNEL: {e}')
-        await interaction.response.send_message(f'Unknown error occurred while changing log channel.', ephemeral=True)
+        await interaction.response.send_message(f'Unknown error occurred while changing shop log channel.', ephemeral=True)
+
+# change vote logging channel
+@bot.tree.command(name='setvotechannel', description='Sets the vote party logging channel to the current channel')
+@commands.has_guild_permissions(administrator=True)
+async def change_vote_party_channel(interaction: discord.Interaction):
+    if interaction.guild_id is None:
+        await interaction.response.send_message(f'Command was not used inside of a server. Enter a text channel in a server and try again.', ephemeral=True)
+        return
+    
+    try:
+        if interaction.channel_id is None:
+            await interaction.response.send_message(f'Command was not used inside of a text channel. Enter a text channel and try again.', ephemeral=True)
+            return
+        
+        edit_config(interaction.guild_id, ('General', 'vote_party_channel_id', interaction.channel_id))
+        
+        await interaction.response.send_message(f'Successfully updated the logging channel to <#{interaction.channel_id}>')
+    except Exception as e:
+        log(f'ERROR CHANGING LOG CHANNEL: {e}')
+        await interaction.response.send_message(f'Unknown error occurred while changing vote log channel.', ephemeral=True)
 
 @bot.tree.command(name='help', description='Get info about the bot and its commands.')
 @app_commands.describe(command = 'Optional. Get information about a specific command.')
@@ -1126,7 +1193,7 @@ async def get_server_status_loop():
                 
                 #log('sending vp message')
                 delete_time = 60 * update_minutes
-                await VOTE_PARTY_CHANNEL.send(out, delete_after=delete_time)
+                await send_message_to_all_servers(out, 'vote', delete_after=delete_time)
             
             #log(f'cur: {curVotesRemaining}, last: {lastVoteCount}, {curVotesRemaining - lastVoteCount}')
             
@@ -1136,7 +1203,7 @@ async def get_server_status_loop():
                 timestamp = round(datetime.now(timezone.utc).timestamp())
                 TIME = f'<t:{timestamp}>, <t:{timestamp}:R>'
                 out = f'{LINE}\n{EMOTE_GOLD} **Vote party occurred at ~{TIME}** {EMOTE_GOLD}\n{LINE}'
-                await VOTE_PARTY_CHANNEL.send(out)
+                await send_message_to_all_servers(out, 'vote')
             
             lastVoteCount = curVotesRemaining
             count %= MAX_COUNT
@@ -1411,25 +1478,9 @@ async def sync_commands():
 @bot.event
 async def on_ready():
     log(f'Bot is initializing...')
-    #global SHOP_EVENT_CHANNEL
-    global VOTE_PARTY_CHANNEL
     
-    try:
-        log(f'Fetching channels...')
-        # get the relevant channels, ignore because the type checker wont shut up
-        #SHOP_EVENT_CHANNEL = await bot.fetch_channel(SHOP_EVENT_CHANNEL_ID) # type: ignore
-        VOTE_PARTY_CHANNEL = await bot.fetch_channel(VOTE_PARTY_CHANNEL_ID) # type: ignore
-        
-        log(f'Channels successfully fetched!')
-        log(f'Syncing Commands...')
-        
-        # sync commands with discord
-        asyncio.create_task(sync_commands())
-        #synced = await asyncio.create_task(bot.tree.sync(guild=GUILD))
-        #log(f'Synced {len(synced)} command(s)')
-        
-    except Exception as e:
-        log(f'Channel Fetch ERROR: {e}')
+    # sync commands with Discord
+    asyncio.create_task(sync_commands())
     
     # start polling EarthMC for server status updates (vote party, etc.)
     log(f'Starting server poll loop...')
@@ -1443,4 +1494,3 @@ async def on_ready():
 
 
 bot.run(os.getenv("DISCORD_TOKEN")) # type: ignore
-# perms integer 4503601774905408
