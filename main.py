@@ -11,8 +11,10 @@ import itertools
 from httpx_sse import aconnect_sse
 import asyncio
 from time import mktime
-from datetime import datetime, timezone, timedelta, time
+import datetime
+from datetime import datetime as dt, timezone, timedelta, time
 import os
+import math
 from dotenv import load_dotenv
 from string import capwords
 import configparser
@@ -297,6 +299,31 @@ def get_guilds_user_registered_in(discord_id: int = 0, minecraft_username: str =
     
     return guilds_registered_in
 
+async def get_text_channel(ch_id: int):
+    """Attempts to get channel from cache, or fetches channel if its not cached.
+
+    Args:
+        ch_id (int): ID of TextChannel
+
+    Returns:
+        discord.TextChannel: Requested Channel
+        False: If channel exists but it not a TextChannel
+        None: If no channel exists with given ID
+    """
+    channel = bot.get_channel(ch_id)
+    if not channel:
+        # fetch channel if not cached
+        try:
+            channel = await bot.fetch_channel(ch_id)
+        except Exception as e:
+            log(f'ERROR FETCHING CHANNEL {ch_id}: {e}')
+            return None
+    
+    if not isinstance(channel, discord.TextChannel):
+        return False
+    
+    return channel
+
 async def send_message_to_all_servers(message: str, channel_name: str, delete_after: int | float | None = None):
     """Sends a message to all valid servers in their given channels:
             
@@ -314,33 +341,81 @@ async def send_message_to_all_servers(message: str, channel_name: str, delete_af
             return False
     
     guilds = os.listdir('configs')
-    for guild in guilds:
-        channel_id = int(read_config(int(guild[:-4]))[channel_name])
-        
-        if channel_id == -1:
-            continue
-        
-        # try to get channel without API call first
-        channel = bot.get_channel(channel_id)
-        if channel == None:
-            try:
-                channel = await bot.fetch_channel(channel_id)
-            except discord.NotFound as e:
-                continue
-        
-        # ensure channel is a TextChannel
-        if not isinstance(channel, discord.TextChannel):
-            continue
-        
-        try:
-            if delete_after != None:
-                await channel.send(content=message, delete_after=delete_after)
-            else:
-                await channel.send(content=message)
-        except Exception as e:
-            log(e)
-            continue
+    
+    # establish sqlite connection so a list of messages that need to be deleted can persist on restart
+    # this probably isn't the best way but I cannot be bothered lmaooooooo
+    log('sending')
+    with closing(sqlite3.connect(f'databases/message_deletion_queue.db')) as conn:
+        with conn:
+            cursor = conn.cursor()
+            
+            for guild in guilds:
+                channel_id = int(read_config(int(guild[:-4]))[channel_name])
+                
+                if channel_id == -1:
+                    continue
+                
+                channel = await get_text_channel(channel_id)
+                # ensure channel exists, abandon otherwise
+                if not channel:
+                    continue
+                
+                try:
+                    if delete_after != None:
+                        result_message = await channel.send(content=message, delete_after=delete_after)
+                        
+                        # process result message into deletion queue
+                        future_timestamp = math.floor(dt.now(datetime.timezone.utc).timestamp()) + delete_after
+                        cursor.execute("""
+                            INSERT INTO messages(channel_id, message_id, deletion_time)
+                            VALUES(?,?,?)
+                        """, ( channel_id, result_message.id, future_timestamp ))
+                    else:
+                        await channel.send(content=message)
+                except Exception as e:
+                    log(e)
+                    continue
+            conn.commit()
+    
+    await delete_timed_messages()
+    
     return True
+
+async def delete_timed_messages():
+    log('Checking for old messages to delete...')
+    with closing(sqlite3.connect(f'databases/message_deletion_queue.db')) as conn:
+        with conn:
+            cursor = conn.cursor()
+            
+            current_utc_unix_timestamp = math.floor(dt.now(datetime.timezone.utc).timestamp())
+            
+            cursor.execute("""
+                SELECT * FROM messages WHERE deletion_time <= ?
+            """, (current_utc_unix_timestamp,))
+            
+            deletion_count = 0
+            rows = cursor.fetchall()
+            for row in rows:
+                channel = await get_text_channel(row[0])
+                # ensure channel exists, abandon otherwise
+                if not channel:
+                    continue
+                
+                try:
+                    message = await channel.fetch_message(row[1])
+                    await message.delete()
+                    deletion_count += 1
+                except Exception as e:
+                    if not isinstance(e, discord.NotFound):
+                        log(f'ERROR DELETING TIMED MESSAGE: {e}')
+            
+            log(f'Deleted {deletion_count} old timed message(s)')
+            
+            cursor.execute("""
+                DELETE FROM messages WHERE deletion_time <= ?
+            """, (current_utc_unix_timestamp,))
+            
+            conn.commit()
 
 #    {[=== CONFIG HELPERS ===]}
 
@@ -436,9 +511,9 @@ async def schedule_delayed_task(delay: float, func, asynchronous: bool = False, 
 
 def get_unix_next_occurrence_of_time(hour: int = 0, minute: int = 0, second: int = 0):
     target_time = time(hour, minute, second)
-    now = datetime.now()
+    now = dt.now()
     
-    next_time = datetime.combine(now.date(), target_time)
+    next_time = dt.combine(now.date(), target_time)
     
     if next_time <= now:
         next_time += timedelta(days=1)
@@ -446,7 +521,7 @@ def get_unix_next_occurrence_of_time(hour: int = 0, minute: int = 0, second: int
     return int(next_time.timestamp())
 
 def log(*content):
-    now = datetime.now()
+    now = dt.now()
     time = f'[{str(now.hour).rjust(2, '0')}:{str(now.minute).rjust(2, '0')}:{str(now.second).rjust(2, '0')}]'
     print(f'{time} {' '.join(map(str, content))}')
 
@@ -1062,8 +1137,8 @@ async def list_top_customers(interaction: discord.Interaction, name: str = '', c
         return
     
     # parse start/end date strings
-    start_timestamp: int = int(mktime(datetime.strptime(start_date, "%d/%m/%Y").timetuple())) if start_date != '' else 1
-    end_timestamp:   int = int(mktime(datetime.strptime(end_date, "%d/%m/%Y").replace(hour=23,minute=59,second=59).timetuple())) if end_date != '' else get_unix_next_occurrence_of_time(23, 59, 59)
+    start_timestamp: int = int(mktime(dt.strptime(start_date, "%d/%m/%Y").timetuple())) if start_date != '' else 1
+    end_timestamp:   int = int(mktime(dt.strptime(end_date, "%d/%m/%Y").replace(hour=23,minute=59,second=59).timetuple())) if end_date != '' else get_unix_next_occurrence_of_time(23, 59, 59)
     
     # validate timestamps
     if start_timestamp >= end_timestamp:
@@ -1147,6 +1222,15 @@ async def list_top_customers(interaction: discord.Interaction, name: str = '', c
 #    {[=== GENERAL ===]}
 #    \[===============]/
 
+# clear old timed messages every 60 seconds
+async def delete_timed_messages_loop():
+    while True:
+        try:
+            await delete_timed_messages()
+        except Exception as e:
+            log(e)
+        
+        await asyncio.sleep(60)
 
 # vote party counting
 async def get_server_status_loop():
@@ -1173,12 +1257,14 @@ async def get_server_status_loop():
             if lastVoteCount == None: lastVoteCount = curVotesRemaining
             count += 1
             
+            #TODO: set bot's status to show votes remaining
+            
             # process if MAX_COUNT and send update to discord
             if count == MAX_COUNT or curVotesRemaining <= 250:
                 deltas = []
                 for i in range(MAX_COUNT-1):
                     deltas.append(votesRemainingHistory[i] - votesRemainingHistory[i+1])
-                votesPerMinute = sum(deltas) / len(deltas)
+                votesPerMinute = max(sum(deltas) / len(deltas), 0)
                 #log(votesPerMinute)
                 EMERGENCY_PING = ' @here' if curVotesRemaining <= 200 and count == MAX_COUNT else '' # <@&1542018929180811284>
                 
@@ -1186,7 +1272,7 @@ async def get_server_status_loop():
                 
                 votes_str = f'**{curVotesRemaining}** votes until Vote Party{EMERGENCY_PING}\nVotes Per Minute: *{votesPerMinute:.2f}*'
                 
-                next_time = datetime.now() + timedelta(minutes=1 * update_minutes)
+                next_time = dt.now() + timedelta(minutes=1 * update_minutes)
                 next_update_str = f'Refreshes <t:{int(next_time.timestamp())}:R>'
                 
                 site_1 = f'[[minecraftservers.org](<https://minecraftservers.org/vote/383495?utm_source=earthmc.net>)]'
@@ -1212,7 +1298,7 @@ async def get_server_status_loop():
             # send message for vote party occurring
             if curVotesRemaining > lastVoteCount and curVotesRemaining - lastVoteCount > 4500: # include the last check so even if the server reports a minor wrong number it wont be counted
                 #log(f'cur: {curVotesRemaining}, last: {lastVoteCount}')
-                timestamp = round(datetime.now(timezone.utc).timestamp())
+                timestamp = round(dt.now(timezone.utc).timestamp())
                 TIME = f'<t:{timestamp}>, <t:{timestamp}:R>'
                 out = f'{LINE}\n{EMOTE_GOLD} **Vote party occurred at ~{TIME}** {EMOTE_GOLD}\n{LINE}'
                 await send_message_to_all_servers(out, 'vote')
@@ -1288,12 +1374,13 @@ async def listen_to_sse(HEADER, user_data):
             sse_timeout = httpx.Timeout(5.0, read=60)
             async with aconnect_sse(client, "GET", SHOP_EVENTS_URL, headers=HEADER, timeout=sse_timeout) as event_source:
                 async for sse in event_source.aiter_sse():
-                    log(f'{USERNAME} SERVER EVENT: {sse.event}')
+                    #log(f'{USERNAME} SERVER EVENT: {sse.event}')
                     
                     EVENT_DATA = json.loads(sse.data)
                     
                     match sse.event:
                         case "ShopSoldItem":
+                            log(f'{USERNAME} SHOP SOLD ITEM')
                             await on_shop_sold_item(EVENT_DATA, DISCORD_ID, USERNAME)
                         case "ShopBoughtItem":
                             log(f'{USERNAME} SHOP BOUGHT ITEM')
@@ -1497,6 +1584,10 @@ async def on_ready():
     # start polling EarthMC for server status updates (vote party, etc.)
     log(f'Starting server poll loop...')
     asyncio.create_task(get_server_status_loop(), name="Server Status Thread")
+    
+    # start checking for old timed messages to delete
+    log(f'Starting old messages deletion loop...')
+    asyncio.create_task(delete_timed_messages_loop(), name="Old Messages Deletion Thread")
     
     # Create SSE listeners for registered users
     log(f'Starting SSE Manager...')
