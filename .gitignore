@@ -5,6 +5,7 @@ dist
 configs
 databases
 images
+vp_footer_lines.txt
 *.env
 *.bat
 *.exe

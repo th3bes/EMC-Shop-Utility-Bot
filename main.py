@@ -8,13 +8,14 @@ import httpx
 import requests
 import uuid
 import itertools
-from httpx_sse import aconnect_sse
+from httpx_sse import aconnect_sse, SSEError
 import asyncio
 from time import mktime
 import datetime
 from datetime import datetime as dt, timezone, timedelta, time
 import os
 import math
+import random
 from dotenv import load_dotenv
 from string import capwords
 import configparser
@@ -287,6 +288,8 @@ def get_guilds_user_registered_in(discord_id: int = 0, minecraft_username: str =
         return []
     
     for guild in guild_databases:
+        if guild == 'message_deletion_queue.db': continue
+        
         with closing(sqlite3.connect(f'databases/{guild}')) as conn:
             with conn:
                 cursor = conn.cursor()
@@ -324,7 +327,7 @@ async def get_text_channel(ch_id: int):
     
     return channel
 
-async def send_message_to_all_servers(message: str, channel_name: str, delete_after: int | float | None = None):
+async def send_message_to_all_servers(message: str, channel_name: str, delete_after: int | float | None = None, embed: discord.Embed | None = None):
     """Sends a message to all valid servers in their given channels:
             
         ### Args:
@@ -344,7 +347,6 @@ async def send_message_to_all_servers(message: str, channel_name: str, delete_af
     
     # establish sqlite connection so a list of messages that need to be deleted can persist on restart
     # this probably isn't the best way but I cannot be bothered lmaooooooo
-    log('sending')
     with closing(sqlite3.connect(f'databases/message_deletion_queue.db')) as conn:
         with conn:
             cursor = conn.cursor()
@@ -362,7 +364,11 @@ async def send_message_to_all_servers(message: str, channel_name: str, delete_af
                 
                 try:
                     if delete_after != None:
-                        result_message = await channel.send(content=message, delete_after=delete_after)
+                        result_message: discord.Message
+                        if embed:
+                            result_message = await channel.send(content=message, delete_after=delete_after, embed=embed)
+                        else:
+                            result_message = await channel.send(content=message, delete_after=delete_after)
                         
                         # process result message into deletion queue
                         future_timestamp = math.floor(dt.now(datetime.timezone.utc).timestamp()) + delete_after
@@ -371,9 +377,15 @@ async def send_message_to_all_servers(message: str, channel_name: str, delete_af
                             VALUES(?,?,?)
                         """, ( channel_id, result_message.id, future_timestamp ))
                     else:
-                        await channel.send(content=message)
+                        if embed:
+                            await channel.send(content=message, embed=embed)
+                        else:
+                            await channel.send(content=message)
+                except discord.Forbidden:
+                    await channel.send('Failed to send an important message. Please ensure the bot has permissions to View Channel, Send Messages, and Embed Links.')
+                    continue
                 except Exception as e:
-                    log(e)
+                    log(f'ERROR SENDING MESSAGE TO ALL SERVERS: {e}')
                     continue
             conn.commit()
     
@@ -405,9 +417,16 @@ async def delete_timed_messages():
                     message = await channel.fetch_message(row[1])
                     await message.delete()
                     deletion_count += 1
+                    
+                    cursor.execute("""
+                        DELETE FROM messages WHERE message_id = ?
+                    """, (row[1],))
+                except discord.NotFound:
+                    cursor.execute("""
+                        DELETE FROM messages WHERE message_id = ?
+                    """, (row[1],))
                 except Exception as e:
-                    if not isinstance(e, discord.NotFound):
-                        log(f'ERROR DELETING TIMED MESSAGE: {e}')
+                    log(f'ERROR DELETING TIMED MESSAGE: {row[0]} {e}')
             
             log(f'Deleted {deletion_count} old timed message(s)')
             
@@ -510,8 +529,8 @@ async def schedule_delayed_task(delay: float, func, asynchronous: bool = False, 
         func(*args)
 
 def get_unix_next_occurrence_of_time(hour: int = 0, minute: int = 0, second: int = 0):
-    target_time = time(hour, minute, second)
-    now = dt.now()
+    target_time = time(hour, minute, second, 0, datetime.timezone.utc)
+    now = dt.now(datetime.timezone.utc)
     
     next_time = dt.combine(now.date(), target_time)
     
@@ -520,11 +539,38 @@ def get_unix_next_occurrence_of_time(hour: int = 0, minute: int = 0, second: int
     
     return int(next_time.timestamp())
 
+def get_random_footer_line():
+    with open('vp_footer_lines.txt', 'r', encoding='utf-8') as file:
+        lines = [line.rstrip() for line in file]
+        
+        picked = random.randrange(0, len(lines), 1)
+        
+        # special Tuxeadage moment (special case for a special boy)
+        if picked == len(lines):
+            return f'Tuxeadage{random.randrange(1, 9999, 1)}'
+        
+        return lines[picked]
+
+def create_progress_bar_str(num: int, max_num: int):
+    cur = math.floor((num / max_num) * 100)
+    
+    mod = 5
+    
+    fulls = math.floor((cur / 10) * (10/mod))
+    darks = 0
+    meds = 0
+    if cur % mod > 0 and cur % mod < 5:
+        meds = 1
+    elif cur % mod >= 5:
+        darks = 1
+    nones = math.floor(10 * (10/mod)) - fulls - darks - meds
+    
+    return f'`{'█' * fulls * 1}{'▓' * darks * 1}{'▒' * meds * 1}{'░' * nones * 1}`'
+
 def log(*content):
     now = dt.now()
     time = f'[{str(now.hour).rjust(2, '0')}:{str(now.minute).rjust(2, '0')}:{str(now.second).rjust(2, '0')}]'
     print(f'{time} {' '.join(map(str, content))}')
-
 
 #    /[================]\
 #    {[=== COMMANDS ===]}
@@ -567,7 +613,7 @@ async def change_vote_party_channel(interaction: discord.Interaction):
         
         edit_config(interaction.guild_id, ('General', 'vote_party_channel_id', interaction.channel_id))
         
-        await interaction.response.send_message(f'Successfully updated the logging channel to <#{interaction.channel_id}>')
+        await interaction.response.send_message(f'Successfully updated the logging channel to <#{interaction.channel_id}>.\nPlease ensure the bot has the following permissions in this channel: View Channel, Send Messages, Embed Links, Mention @ everyone, @ here, and All Roles')
     except Exception as e:
         log(f'ERROR CHANGING LOG CHANNEL: {e}')
         await interaction.response.send_message(f'Unknown error occurred while changing vote log channel.', ephemeral=True)
@@ -751,7 +797,7 @@ async def register_user(interaction: discord.Interaction, name: str, emc_key: st
             pass
         
     except Exception as e:
-        log(e)
+        log(f'ERROR CREATING DATABASE ENTRY FOR USER: {e}')
         return
 
 # TODO: finish user data removal
@@ -790,7 +836,7 @@ async def unregister_user(interaction: discord.Interaction):
         else:
             await interaction.response.send_message(content=f'You were not previously registered. No changes were made.', ephemeral=True)
     except Exception as e:
-        log(e)
+        log(f'ERROR UNREGISTERING USER: {e}')
 
 
 #    {[=== SHOP COMMANDS ===]}
@@ -1228,7 +1274,7 @@ async def delete_timed_messages_loop():
         try:
             await delete_timed_messages()
         except Exception as e:
-            log(e)
+            log(f'ERROR IN DELETE TIMED MESSAGES LOOP: {e}')
         
         await asyncio.sleep(60)
 
@@ -1252,12 +1298,17 @@ async def get_server_status_loop():
                     for i in range(count, len(votesRemainingHistory)):
                         votesRemainingHistory[i] = data['voteParty']['numRemaining']
                     #log(votesRemainingHistory)
+                else:
+                    log('SERVER STATUS RATE LIMITED.')
+                    await asyncio.sleep(70) # wait slightly longer so the minute is fully passed
+                    continue
             
             curVotesRemaining = votesRemainingHistory[count]
             if lastVoteCount == None: lastVoteCount = curVotesRemaining
             count += 1
             
-            #TODO: set bot's status to show votes remaining
+            # set the bot's status to show votes remaining
+            await bot.change_presence(activity=discord.CustomActivity(name=f'{curVotesRemaining} votes until Vote Party'))
             
             # process if MAX_COUNT and send update to discord
             if count == MAX_COUNT or curVotesRemaining <= 250:
@@ -1265,35 +1316,39 @@ async def get_server_status_loop():
                 for i in range(MAX_COUNT-1):
                     deltas.append(votesRemainingHistory[i] - votesRemainingHistory[i+1])
                 votesPerMinute = max(sum(deltas) / len(deltas), 0)
-                #log(votesPerMinute)
-                EMERGENCY_PING = ' @here' if curVotesRemaining <= 200 and count == MAX_COUNT else '' # <@&1542018929180811284>
+                
+                EMERGENCY_PING = ' @here' if curVotesRemaining <= 200 and count == MAX_COUNT else ''
                 
                 update_minutes = MAX_COUNT if curVotesRemaining > 250 else 1
+                next_time = dt.now(datetime.timezone.utc) + timedelta(minutes=1 * update_minutes)
                 
-                votes_str = f'**{curVotesRemaining}** votes until Vote Party{EMERGENCY_PING}\nVotes Per Minute: *{votesPerMinute:.2f}*'
-                
-                next_time = dt.now() + timedelta(minutes=1 * update_minutes)
                 next_update_str = f'Refreshes <t:{int(next_time.timestamp())}:R>'
                 
-                site_1 = f'[[minecraftservers.org](<https://minecraftservers.org/vote/383495?utm_source=earthmc.net>)]'
-                site_2 = f'[[minerank.com](<https://www.minerank.com/earthmc/vote?utm_source=earthmc.net>)]'
-                site_3 = f'[[minecraft-mp.com](<https://minecraft-mp.com/server/332214/vote/?utm_source=earthmc.net>)]'
-                site_4 = f'[[topminecraftservers.org](<https://topminecraftservers.org/vote/42353?utm_source=earthmc.net>)]'
+                site_1 = f'[Site 1](<https://minecraftservers.org/vote/383495?utm_source=earthmc.net>)'
+                site_2 = f'[Site 2](<https://www.minerank.com/earthmc/vote?utm_source=earthmc.net>)'
+                site_3 = f'[Site 3](<https://minecraft-mp.com/server/332214/vote/?utm_source=earthmc.net>)'
+                site_4 = f'[Site 4](<https://topminecraftservers.org/vote/42353?utm_source=earthmc.net>)'
                 
-                next_five_pm = get_unix_next_occurrence_of_time(17, 0, 0)
-                next_ten_pm  = get_unix_next_occurrence_of_time(22, 0, 0)
+                next_five_pm = get_unix_next_occurrence_of_time(0, 0, 0)
+                next_ten_pm  = get_unix_next_occurrence_of_time(5, 0, 0)
                 
-                vote_sites_str_1 = f'{site_1} & {site_2} reset: <t:{next_five_pm}:t>, <t:{next_five_pm}:R>'
-                vote_sites_str_2 = f'{site_3} & {site_4} reset: <t:{next_ten_pm}:t>, <t:{next_ten_pm}:R>'
+                vote_sites_str_1 = f'{site_1} & {site_2} next reset: <t:{next_five_pm}:t>, <t:{next_five_pm}:R>'
+                vote_sites_str_2 = f'{site_3} & {site_4} next reset: <t:{next_ten_pm}:t>, <t:{next_ten_pm}:R>'
                 
-                
-                out = f'{LINE}\n{votes_str}\n{next_update_str}\n{vote_sites_str_1}\n{vote_sites_str_2}\n{LINE}'
-                
-                #log('sending vp message')
                 delete_time = 60 * update_minutes
-                await send_message_to_all_servers(out, 'vote', delete_after=delete_time)
-            
-            #log(f'cur: {curVotesRemaining}, last: {lastVoteCount}, {curVotesRemaining - lastVoteCount}')
+                
+                embed = create_embed([
+                    f'{create_progress_bar_str(5000-curVotesRemaining, 5000)}',
+                    f'Votes Per Minute: *{votesPerMinute:.2f}*',
+                    next_update_str,
+                    '',
+                    '**Vote Sites:**',
+                    vote_sites_str_1,
+                    vote_sites_str_2
+                ], title=f'{curVotesRemaining} Votes Remaining', color=discord.Color.green())
+                embed.set_footer(text=get_random_footer_line())
+                
+                await send_message_to_all_servers(EMERGENCY_PING, 'vote', delete_after=delete_time, embed=embed)
             
             # send message for vote party occurring
             if curVotesRemaining > lastVoteCount and curVotesRemaining - lastVoteCount > 4500: # include the last check so even if the server reports a minor wrong number it wont be counted
@@ -1325,6 +1380,8 @@ async def sse_manager():
         guild_databases = os.listdir('databases')
         
         for guild_db in guild_databases:
+            if guild_db == 'message_deletion_queue.db': continue
+            
             # assumes all files in databases are .db
             with closing(sqlite3.connect(f'databases/{guild_db}')) as conn:
                 with conn:
@@ -1373,21 +1430,31 @@ async def listen_to_sse(HEADER, user_data):
             
             sse_timeout = httpx.Timeout(5.0, read=60)
             async with aconnect_sse(client, "GET", SHOP_EVENTS_URL, headers=HEADER, timeout=sse_timeout) as event_source:
-                async for sse in event_source.aiter_sse():
-                    #log(f'{USERNAME} SERVER EVENT: {sse.event}')
-                    
-                    EVENT_DATA = json.loads(sse.data)
-                    
-                    match sse.event:
-                        case "ShopSoldItem":
-                            log(f'{USERNAME} SHOP SOLD ITEM')
-                            await on_shop_sold_item(EVENT_DATA, DISCORD_ID, USERNAME)
-                        case "ShopBoughtItem":
-                            log(f'{USERNAME} SHOP BOUGHT ITEM')
-                            log(EVENT_DATA)
-                        case _:
-                            #log(f'Unhandled Response: {sse.event}')
-                            pass
+                log(event_source.response.headers.get("content-type",  ''))
+                
+                content_type = event_source.response.headers.get("content-type",  '')
+                
+                if 'application/json' in content_type:
+                    log(await event_source.response.aread())
+                    await asyncio.sleep(60)
+                
+                elif 'text/event-stream' in content_type:
+                    async for sse in event_source.aiter_sse():
+                        EVENT_DATA = json.loads(sse.data)
+                        
+                        match sse.event:
+                            case "ShopSoldItem":
+                                log(f'{USERNAME} SHOP SOLD ITEM')
+                                await on_shop_sold_item(EVENT_DATA, DISCORD_ID, USERNAME)
+                            case "ShopBoughtItem":
+                                log(f'{USERNAME} SHOP BOUGHT ITEM')
+                                log(EVENT_DATA)
+                            case _:
+                                #log(f'Unhandled Response: {sse.event}')
+                                pass
+    except SSEError as e:
+        log(f'SSE RATE LIMITED {e}')
+        await asyncio.sleep(60)
     except httpx.TimeoutException:
         log(f'SSE TIMEOUT FOR {USERNAME} ({DISCORD_ID})')
     except Exception as e:
@@ -1478,7 +1545,7 @@ async def on_shop_sold_item(EVENT_DATA, DISCORD_ID, USERNAME):
             except Exception as e:
                 log(f'{USERNAME} SHOP: FAILED TRANSACTION LOG: {e}')
         except Exception as e:
-            log(e)
+            log(f'ERROR IN SHOP_SOLD_ITEM: {e}')
 
 
 #    {[=== BOT EVENTS ===]}
@@ -1568,7 +1635,7 @@ async def on_guild_remove(guild: discord.Guild):
         os.remove(f'databases/{guild.id}.db')
         os.remove(f'configs/{guild.id}.ini')
     except Exception as e:
-        raise e
+        log(e)
 
 async def sync_commands():
     await bot.tree.sync()
