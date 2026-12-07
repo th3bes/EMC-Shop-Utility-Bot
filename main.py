@@ -33,9 +33,9 @@ GLOBAL_EMC_API_KEY = os.getenv('EMC_API_KEY')
 SSE_USERS_TO_CONNECT = []
 SSE_DISCONNECTED_USERS = []
 
-EMOTE_GOLD = '<:gold:1577205270772195400>'
-EMOTE_MINECRAFT = '<:minecraft:1577205159287718089>'
-EMOTE_DISCORD = '<:discord:1577205245468086407>'
+EMOTE_GOLD = os.getenv('EMOTE_GOLD')
+EMOTE_MINECRAFT = os.getenv('EMOTE_MINECRAFT')
+EMOTE_DISCORD = os.getenv('EMOTE_DISCORD')
 
 MAX_PAGE_LINES = 20
 
@@ -394,7 +394,7 @@ async def send_message_to_all_servers(message: str, channel_name: str, delete_af
     return True
 
 async def delete_timed_messages():
-    log('Checking for old messages to delete...')
+    #log('Checking for old messages to delete...')
     with closing(sqlite3.connect(f'databases/message_deletion_queue.db')) as conn:
         with conn:
             cursor = conn.cursor()
@@ -428,7 +428,8 @@ async def delete_timed_messages():
                 except Exception as e:
                     log(f'ERROR DELETING TIMED MESSAGE: {row[0]} {e}')
             
-            log(f'Deleted {deletion_count} old timed message(s)')
+            if deletion_count > 0:
+                log(f'Deleted {deletion_count} old timed message(s)')
             
             cursor.execute("""
                 DELETE FROM messages WHERE deletion_time <= ?
@@ -565,7 +566,7 @@ def create_progress_bar_str(num: int, max_num: int):
         darks = 1
     nones = math.floor(10 * (10/mod)) - fulls - darks - meds
     
-    return f'`{'█' * fulls * 1}{'▓' * darks * 1}{'▒' * meds * 1}{'░' * nones * 1}`'
+    return f'[`{'█' * fulls * 1}{'▓' * darks * 1}{'▒' * meds * 1}{'░' * nones * 1}`]'
 
 def log(*content):
     now = dt.now()
@@ -1270,6 +1271,10 @@ async def list_top_customers(interaction: discord.Interaction, name: str = '', c
 
 # clear old timed messages every 60 seconds
 async def delete_timed_messages_loop():
+    # sleep for 30 seconds before starting loop so
+    # get_server_status_loop() and this function aren't synced
+    # when running delete_timed_messages()
+    await asyncio.sleep(30)
     while True:
         try:
             await delete_timed_messages()
@@ -1290,7 +1295,6 @@ async def get_server_status_loop():
         try:
             async with httpx.AsyncClient() as client:
                 response = await client.get(API_SERVER_URL, headers={"Authorization": f'Bearer {GLOBAL_EMC_API_KEY}'})
-                log(f'Server Status Response: {response}')
                 if response.status_code < 300:
                     data = response.json()
                     
@@ -1300,12 +1304,15 @@ async def get_server_status_loop():
                     #log(votesRemainingHistory)
                 else:
                     log('SERVER STATUS RATE LIMITED.')
+                    log(f'Server Status Response: {response}')
                     await asyncio.sleep(70) # wait slightly longer so the minute is fully passed
                     continue
             
             curVotesRemaining = votesRemainingHistory[count]
             if lastVoteCount == None: lastVoteCount = curVotesRemaining
             count += 1
+            
+            await delete_timed_messages()
             
             # set the bot's status to show votes remaining
             await bot.change_presence(activity=discord.CustomActivity(name=f'{curVotesRemaining} votes until Vote Party'))
@@ -1355,8 +1362,14 @@ async def get_server_status_loop():
                 #log(f'cur: {curVotesRemaining}, last: {lastVoteCount}')
                 timestamp = round(dt.now(timezone.utc).timestamp())
                 TIME = f'<t:{timestamp}>, <t:{timestamp}:R>'
-                out = f'{LINE}\n{EMOTE_GOLD} **Vote party occurred at ~{TIME}** {EMOTE_GOLD}\n{LINE}'
-                await send_message_to_all_servers(out, 'vote')
+                
+                embed = create_embed([
+                    f'{create_progress_bar_str(5000, 5000)}',
+                    f'{TIME}'
+                ], title=f'{EMOTE_GOLD} VOTE PARTY OCCURRED {EMOTE_GOLD}', color=discord.Color.yellow())
+                embed.set_footer(text=f'bruh moment')
+                
+                await send_message_to_all_servers('', 'vote', embed=embed)
             
             lastVoteCount = curVotesRemaining
             count %= MAX_COUNT
@@ -1428,14 +1441,14 @@ async def listen_to_sse(HEADER, user_data):
         async with httpx.AsyncClient() as client:
             log(f'LISTENER CREATED FOR {USERNAME} ({DISCORD_ID})') # log(f'LISTENER CREATED FOR {USERNAME} ({DISCORD_ID}) WITH HEADER {HEADER}')
             
-            sse_timeout = httpx.Timeout(5.0, read=60)
+            sse_timeout = httpx.Timeout(10.0, read=3600)
             async with aconnect_sse(client, "GET", SHOP_EVENTS_URL, headers=HEADER, timeout=sse_timeout) as event_source:
                 log(event_source.response.headers.get("content-type",  ''))
                 
                 content_type = event_source.response.headers.get("content-type",  '')
                 
                 if 'application/json' in content_type:
-                    log(await event_source.response.aread())
+                    log('RATE LIMIT', await event_source.response.aread())
                     await asyncio.sleep(60)
                 
                 elif 'text/event-stream' in content_type:
@@ -1653,8 +1666,8 @@ async def on_ready():
     asyncio.create_task(get_server_status_loop(), name="Server Status Thread")
     
     # start checking for old timed messages to delete
-    log(f'Starting old messages deletion loop...')
-    asyncio.create_task(delete_timed_messages_loop(), name="Old Messages Deletion Thread")
+    #log(f'Starting old messages deletion loop...')
+    #asyncio.create_task(delete_timed_messages_loop(), name="Old Messages Deletion Thread")
     
     # Create SSE listeners for registered users
     log(f'Starting SSE Manager...')
