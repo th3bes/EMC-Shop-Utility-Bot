@@ -11,4 +11,3 @@ vp_footer_lines.txt
 *.exe
 *.db
 *.spec
-db_stuff.py
