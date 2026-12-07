@@ -759,6 +759,42 @@ async def help(interaction: discord.Interaction, command: str = 'none'):
     embed = create_embed(msg, title='Help', color=discord.Color.green())
     await interaction.response.send_message(embed=embed)
 
+@bot.tree.command(name='settings', description='View the current settings.')
+@commands.has_guild_permissions(administrator=True)
+async def view_guild_config(interaction: discord.Interaction):
+    if interaction.guild is None or interaction.guild_id is None or interaction.channel_id is None:
+        await interaction.response.send_message(f'Command was not used inside of a server\'s text channel. Enter a text channel in a server and try again.', ephemeral=True)
+        return
+    
+    try:
+        settings = read_config(interaction.guild_id)
+        vp_role_id = settings['vote_party_role_ping'].replace('&', '')
+        vp_role: str
+        if vp_role_id == 'here' or vp_role_id == 'everyone':
+            vp_role = f'@ {vp_role_id}'
+        else:
+            try:
+                role = interaction.guild.get_role(int(vp_role_id))
+                if role:
+                    vp_role = role.name
+                else:
+                    vp_role = 'None'
+            except ValueError:
+                vp_role = 'None'
+        
+        embed = create_embed([
+            '**Shop Settings:**',
+            f'* Shop Log Channel: <#{settings['shop_log_channel_id']}>\n  * /setlogchannel',
+            '**Vote Party Settings:**',
+            f'* Vote Party Channel: <#{settings['vote_party_channel_id']}>\n  * /setvotechannel',
+            f'* Vote Party Role Ping: {vp_role}'
+        ], title='Cape Flattery Times Settings', color=discord.Color.light_grey())
+        
+        await interaction.response.send_message('', embed=embed)
+    except Exception as e:
+        log(f'ERROR PRINTING GUILD CONFIG: {e}')
+        await interaction.response.send_message(f'Unknown error occurred while obtaining Server config data.', ephemeral=True)
+
 #    {[=== REGISTRATION ===]}
 
 # registers a user into the database
@@ -1426,7 +1462,6 @@ async def get_server_status_loop():
             await asyncio.sleep(60)
         except Exception as e:
             log(f'FAILED IN get_server_status_loop: {e}')
-
 
 #    {[=== SSE MANAGEMENT ===]}
 
