@@ -678,8 +678,14 @@ async def help(interaction: discord.Interaction, command: str = 'none'):
     help_messages = {
         'None': [
             '**GENERAL**',
-            'To receive shop logs, ensure a server admin has run the `/setlogchannel` command in the channel that you wish to receive logs in.',
-            'If you want a detailed description of a given command, run `/help command:[command name]`'
+            'If you want a detailed description of a given command, run `/help command:[command name]`',
+            '**SHOP LOGS**',
+            'To receive shop transaction logs, ensure a server admin has run the `/setlogchannel` command in the channel that you wish to receive logs in.',
+            'Additionally, all users who wish to track their shop transactions must run the /register command and provide their Minecraft username and EarthMC API key.',
+            '**VOTE PARTY**',
+            'To receive Vote Party notifications, ensure a server admin has run the `/setvotechannel` command in the channel that you with to receive notifications in.',
+            'Optionally, an admin can also run `/setvoteping` to set a custom role to be pinged when a Vote Party is near, instead of the default `@here`.'
+            
         ],
         'register': [
             '**COMMAND: `register`**',
@@ -1736,7 +1742,7 @@ async def on_guild_join(guild: discord.Guild):
     
     if target_channel:
         try:
-            await target_channel.send(f'Thank you for adding me to your server! Use `/help` to learn what to do next.')
+            await target_channel.send(f'Thank you for adding me to your server! Use `/help` to learn what to do next!')
         except discord.Forbidden:
             log(f'Could not send a message to {guild.name} due to missing permissions')
 
