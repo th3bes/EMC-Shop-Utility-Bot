@@ -16,6 +16,7 @@ from datetime import datetime as dt, timezone, timedelta, time
 import os
 import math
 import random
+from collections.abc import Sequence
 from dotenv import load_dotenv
 from string import capwords
 import configparser
@@ -38,6 +39,8 @@ EMOTE_MINECRAFT = os.getenv('EMOTE_MINECRAFT')
 EMOTE_DISCORD = os.getenv('EMOTE_DISCORD')
 
 MAX_PAGE_LINES = 20
+
+PERMISSIONS_REMINDER_STR = 'Please ensure the bot has the following permissions in the Vote Party channel:\n* View Channel\n* Send Messages\n* Embed Links\n* View Message History\n* Mention @ everyone, @ here, and All Roles'
 
 intents = discord.Intents.all()
 bot = commands.Bot(command_prefix='!', intents=intents)
@@ -144,6 +147,7 @@ def get_shop_database_id(guild_id: int, earthmc_id: int):
 
 #    {[=== DISCORD COMMAND HELPERS ===]}
 
+#    [ == EMBEDS == ]
 class InteractiveView(discord.ui.View):
     def __init__(self, timeout: float = 180.0):
         super().__init__(timeout=timeout)
@@ -151,19 +155,15 @@ class InteractiveView(discord.ui.View):
         #_ignore = schedule_delayed_task(175.0, self.custom_on_timeout, True)
     
     async def custom_on_timeout(self):
+        await asyncio.sleep((self.timeout or 180) - 10)
         if self.message:
             for child in self.children:
                 child.style = discord.ButtonStyle.secondary # type: ignore
                 child.disabled = True # type: ignore
-            _ignore = self.message.edit(view=self)
+            await self.message.edit(view=self)
     
     async def on_timeout(self):
         pass
-        #if self.message:
-        #    for child in self.children:
-        #        child.style = discord.ButtonStyle.secondary # type: ignore
-        #        child.disabled = True # type: ignore
-        #    await self.message.edit(view=self)
 
 def create_embed(*content_lines, title: str = '', color: discord.Color = discord.Color.blue(), inline: bool = False):
     if isinstance(content_lines[0], list):
@@ -262,11 +262,15 @@ async def create_and_send_paged_embed(interaction: discord.Interaction, lines, M
         button_view.add_item(prev_button)
         button_view.add_item(next_button)
         button_view.add_item(last_button)
+        
+        #asyncio.create_task(button_view.custom_on_timeout())
     
     message = await interaction.response.send_message(embed=create_paged_embed(pages, PAGE_NUM=current_page, TITLE=TITLE), view=button_view)
     button_view.message = await interaction.original_response()
     
     return message
+
+#    [ == GUILDS == ]
 
 def get_guilds_user_registered_in(discord_id: int = 0, minecraft_username: str = '',  minecraft_id: str = ''):
     guild_databases = os.listdir('databases')
@@ -327,12 +331,14 @@ async def get_text_channel(ch_id: int):
     
     return channel
 
-async def send_message_to_all_servers(message: str, channel_name: str, delete_after: int | float | None = None, embed: discord.Embed | None = None):
+async def send_message_to_all_servers(message: str, channel_name: str, delete_after: int | float | None = None, embed: discord.Embed | None = None, ping: bool = False):
     """Sends a message to all valid servers in their given channels:
             
         ### Args:
             **channel_name** *(str)* "shop" or "vote"
         """
+    
+    ORIGINAL_MESSAGE = message
     
     match channel_name:
         case 'shop':
@@ -352,7 +358,9 @@ async def send_message_to_all_servers(message: str, channel_name: str, delete_af
             cursor = conn.cursor()
             
             for guild in guilds:
-                channel_id = int(read_config(int(guild[:-4]))[channel_name])
+                message = ORIGINAL_MESSAGE
+                guild_id = guild[:-4]
+                channel_id = int(read_config(int(guild_id))[channel_name])
                 
                 if channel_id == -1:
                     continue
@@ -361,6 +369,9 @@ async def send_message_to_all_servers(message: str, channel_name: str, delete_af
                 # ensure channel exists, abandon otherwise
                 if not channel:
                     continue
+                
+                if ping and 'vote' in channel_name:
+                    message += f'\n<@{read_config(int(guild_id))['vote_party_role_ping']}>'
                 
                 try:
                     if delete_after != None:
@@ -444,8 +455,9 @@ def create_config(guild_id: int):
     config['Shop'] = {
         'shop_log_channel_id': '-1'
     }
-    config['General'] = {
-        'vote_party_channel_id': '-1'
+    config['Vote'] = {
+        'vote_party_channel_id': '-1',
+        'vote_party_role_ping': 'here'
     }
     with open(f'configs/{guild_id}.ini', 'w') as configfile:
         config.write(configfile)
@@ -455,7 +467,8 @@ def read_config(guild_id: int):
     config.read(f'configs/{guild_id}.ini')
     return {
         'shop_log_channel_id': config.getint('Shop', 'shop_log_channel_id'),
-        'vote_party_channel_id': config.getint('General', 'vote_party_channel_id')
+        'vote_party_channel_id': config.getint('Vote', 'vote_party_channel_id'),
+        'vote_party_role_ping': config.get('Vote', 'vote_party_role_ping')
     }
 
 def edit_config(guild_id: int, *args: tuple[str, str, Any]):
@@ -506,6 +519,22 @@ async def _top_customers_autocomplete(interaction: discord.Interaction, text: st
         app_commands.Choice(name='Transactions', value='unique'),
         app_commands.Choice(name='Gold Spent', value='spent')
     ]
+
+async def _change_vote_party_role_ping_autocomplete(interaction: discord.Interaction, text: str):
+    autos = [app_commands.Choice(name='everyone', value='everyone'), app_commands.Choice(name='here', value='here')]
+    roles: Sequence[discord.Role] = []
+    try:
+        if interaction.guild == None:
+            return []
+        
+        roles = interaction.guild.roles
+    except Exception as e:
+        log(f'ERROR IN VP-ROLE-PING AUTOCOMPLETE: {e}')
+    
+    for role in roles:
+        if text.lower() in role.name.lower() and not '@' in role.name:
+            autos.append(app_commands.Choice(name=role.name, value=str(role.id)))
+    return autos[:25]
 
 async def _help_autocomplete(interaction: discord.Interaction, text: str):
     return [
@@ -583,15 +612,11 @@ def log(*content):
 @bot.tree.command(name='setlogchannel', description='Sets the shop logging channel to the current channel')
 @commands.has_guild_permissions(administrator=True)
 async def change_log_channel(interaction: discord.Interaction):
-    if interaction.guild_id is None:
-            await interaction.response.send_message(f'Command was not used inside of a server. Enter a text channel in a server and try again.', ephemeral=True)
-            return
+    if interaction.guild is None or interaction.guild_id is None or interaction.channel_id is None:
+        await interaction.response.send_message(f'Command was not used inside of a server\'s text channel. Enter a text channel in a server and try again.', ephemeral=True)
+        return
     
     try:
-        if interaction.channel_id is None:
-            await interaction.response.send_message(f'Command was not used inside of a text channel. Enter a text channel and try again.', ephemeral=True)
-            return
-        
         edit_config(interaction.guild_id, ('Shop', 'shop_log_channel_id', interaction.channel_id))
         
         await interaction.response.send_message(f'Successfully updated the logging channel to <#{interaction.channel_id}>')
@@ -603,21 +628,46 @@ async def change_log_channel(interaction: discord.Interaction):
 @bot.tree.command(name='setvotechannel', description='Sets the vote party logging channel to the current channel')
 @commands.has_guild_permissions(administrator=True)
 async def change_vote_party_channel(interaction: discord.Interaction):
-    if interaction.guild_id is None:
-        await interaction.response.send_message(f'Command was not used inside of a server. Enter a text channel in a server and try again.', ephemeral=True)
+    if interaction.guild is None or interaction.guild_id is None or interaction.channel_id is None:
+        await interaction.response.send_message(f'Command was not used inside of a server\'s text channel. Enter a text channel in a server and try again.', ephemeral=True)
         return
     
     try:
-        if interaction.channel_id is None:
-            await interaction.response.send_message(f'Command was not used inside of a text channel. Enter a text channel and try again.', ephemeral=True)
-            return
+        edit_config(interaction.guild_id, ('Vote', 'vote_party_channel_id', interaction.channel_id))
         
-        edit_config(interaction.guild_id, ('General', 'vote_party_channel_id', interaction.channel_id))
-        
-        await interaction.response.send_message(f'Successfully updated the logging channel to <#{interaction.channel_id}>.\nPlease ensure the bot has the following permissions in this channel: View Channel, Send Messages, Embed Links, Mention @ everyone, @ here, and All Roles')
+        await interaction.response.send_message(f'Successfully updated the logging channel to <#{interaction.channel_id}>.\n{PERMISSIONS_REMINDER_STR}')
     except Exception as e:
         log(f'ERROR CHANGING LOG CHANNEL: {e}')
         await interaction.response.send_message(f'Unknown error occurred while changing vote log channel.', ephemeral=True)
+
+@bot.tree.command(name='setvoteping', description='Set how server members are pinged when a Vote Party is near.')
+@commands.has_guild_permissions(administrator=True)
+@app_commands.describe(role_str = 'Enter [here] or [everyone] for @here/@everyone, or the [ID] of a custom role.')
+@app_commands.autocomplete(role_str = _change_vote_party_role_ping_autocomplete)
+async def change_vote_party_role_ping(interaction: discord.Interaction, role_str: str):
+    role_str = role_str.lower()
+    
+    if interaction.guild is None or interaction.guild_id is None or interaction.channel_id is None:
+        await interaction.response.send_message(f'Command was not used inside of a server\'s text channel. Enter a text channel in a server and try again.', ephemeral=True)
+        return
+    
+    try:
+        role_name = ''
+        if role_str == 'here' or role_str == 'everyone':
+            edit_config(interaction.guild_id, ('Vote', 'vote_party_role_ping', role_str))
+            role_name = role_str
+        elif interaction.guild.get_role(int(role_str)):
+            edit_config(interaction.guild_id, ('Vote', 'vote_party_role_ping', f'&{role_str}'))
+            role_name = interaction.guild.get_role(int(role_str))
+        else:
+            raise ValueError
+        
+        await interaction.response.send_message(f'Successfully updated the Vote Party ping role to {role_name}.\n{PERMISSIONS_REMINDER_STR}')
+    except ValueError or discord.NotFound as e:
+        await interaction.response.send_message(f'Supplied role ID was invalid OR \"here\"/\"everyone\" was misspelled. Check and try again.', ephemeral=True)
+    except Exception as e:
+        log(f'ERROR CHANGING VP ROLE PING: {e}')
+        await interaction.response.send_message(f'Unknown error occurred while changing vote role ping.', ephemeral=True)
 
 @bot.tree.command(name='help', description='Get info about the bot and its commands.')
 @app_commands.describe(command = 'Optional. Get information about a specific command.')
@@ -1324,7 +1374,7 @@ async def get_server_status_loop():
                     deltas.append(votesRemainingHistory[i] - votesRemainingHistory[i+1])
                 votesPerMinute = max(sum(deltas) / len(deltas), 0)
                 
-                EMERGENCY_PING = ' @here' if curVotesRemaining <= 200 and count == MAX_COUNT else ''
+                EMERGENCY_PING = curVotesRemaining <= 200 and count == MAX_COUNT
                 
                 update_minutes = MAX_COUNT if curVotesRemaining > 250 else 1
                 next_time = dt.now(datetime.timezone.utc) + timedelta(minutes=1 * update_minutes)
@@ -1355,7 +1405,7 @@ async def get_server_status_loop():
                 ], title=f'{curVotesRemaining} Votes Remaining', color=discord.Color.green())
                 embed.set_footer(text=get_random_footer_line())
                 
-                await send_message_to_all_servers(EMERGENCY_PING, 'vote', delete_after=delete_time, embed=embed)
+                await send_message_to_all_servers('', 'vote', delete_after=delete_time, embed=embed, ping=EMERGENCY_PING)
             
             # send message for vote party occurring
             if curVotesRemaining > lastVoteCount and curVotesRemaining - lastVoteCount > 4500: # include the last check so even if the server reports a minor wrong number it wont be counted
