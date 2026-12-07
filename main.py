@@ -546,7 +546,9 @@ async def _help_autocomplete(interaction: discord.Interaction, text: str):
         app_commands.Choice(name='listshops', value='listshops'),
         app_commands.Choice(name='topcustomers', value='topcustomers'),
         app_commands.Choice(name='setlogchannel', value='setlogchannel'),
-        app_commands.Choice(name='setvotechannel', value='setvotechannel')
+        app_commands.Choice(name='setvotechannel', value='setvotechannel'),
+        app_commands.Choice(name='setvoteping', value='setvoteping'),
+        app_commands.Choice(name='settings', value='settings')
     ]
 
 #    {[=== MISC. ===]}
@@ -753,6 +755,20 @@ async def help(interaction: discord.Interaction, command: str = 'none'):
             'Sets the channel where vote party logs are sent to the channel it is used in. Can only be used by a server member with Administrator permissions.',
             '**EXAMPLE USAGE**',
             '`/setvotechannel`'
+        ],
+        'setvoteping': [
+            '** COMMAND: `setvoteping`**',
+            'Sets the role that gets pinged when a Vote Party is near. Can only be used by a server member with Administrator permissions.',
+            '**ARGUMENTS**',
+            '***role_str***\nThe name/id of the role to ping. Can accept [here] and [everyone] in addition to any role in the server.'
+            '**EXAMPLE USAGE**',
+            '`/setvoteping role_str:here`'
+        ],
+        'settings': [
+            '** COMMAND: `setvoteping`**',
+            'View the Cape Flattery Times\'s settings. Can only be used by a server member with Administrator permissions.',
+            '**EXAMPLE USAGE**',
+            '`/settings`'
         ]
     }
     msg = help_messages[command] if command in help_messages else help_messages['None']
@@ -929,7 +945,7 @@ async def unregister_user(interaction: discord.Interaction):
 #    {[=== SHOP COMMANDS ===]}
 
 # polls EarthMC to populate a user's shop list
-@bot.tree.command(name='refreshshops', description='!! USABLE ONCE PER ??? !! Refreshes user shop data. Run after creating shops or changing prices.')
+@bot.tree.command(name='refreshshops', description='!! USABLE ONCE PER HOUR !! Refreshes user shop data. Run after creating shops or changing prices.')
 @app_commands.describe(name = 'Only input if you know what you\'re doing. Minecraft username of registered User you wish to refresh')
 async def refresh_user_shop_data(interaction: discord.Interaction, name: str = ''):
     if interaction.guild_id is None: return
