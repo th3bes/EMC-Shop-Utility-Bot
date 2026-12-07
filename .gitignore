@@ -7,7 +7,6 @@ databases
 images
 vp_footer_lines.txt
 *.env
-*.bat
 *.exe
 *.db
 *.spec
