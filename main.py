@@ -1537,7 +1537,7 @@ async def sse_manager():
         except Exception as e:
             log(f'Error reconnecting user in sse manager: {e}')
         
-        await asyncio.sleep(1)
+        await asyncio.sleep(5)
         reconnect_timer -= 1
 
 # since each registered user has their own SSE Listener, we can tell who got what SSE just by passing their discord id every SSE
@@ -1568,10 +1568,10 @@ async def listen_to_sse(HEADER, user_data):
                         match sse.event:
                             case "ShopSoldItem":
                                 log(f'{USERNAME} SHOP SOLD ITEM')
-                                await on_shop_sold_item(EVENT_DATA, DISCORD_ID, USERNAME)
+                                await on_shop_transaction(EVENT_DATA, DISCORD_ID, USERNAME)
                             case "ShopBoughtItem":
                                 log(f'{USERNAME} SHOP BOUGHT ITEM')
-                                log(EVENT_DATA)
+                                await on_shop_transaction(EVENT_DATA, DISCORD_ID, USERNAME, buying=True)
                             case _:
                                 #log(f'Unhandled Response: {sse.event}')
                                 pass
@@ -1587,7 +1587,7 @@ async def listen_to_sse(HEADER, user_data):
     SSE_DISCONNECTED_USERS.append(user_data)
 
 # gather information to send to Discord Log and Database
-async def on_shop_sold_item(EVENT_DATA, DISCORD_ID, USERNAME):
+async def on_shop_transaction(EVENT_DATA, DISCORD_ID: int, USERNAME: str, buying: bool = False):
     SHOP_DATA = EVENT_DATA['shop']
     
     #log(EVENT_DATA)
@@ -1608,8 +1608,15 @@ async def on_shop_sold_item(EVENT_DATA, DISCORD_ID, USERNAME):
             ITEM_NAME = f'{_name}'
             RAW_AMOUNT = EVENT_DATA['amount']
             BULK_AMOUNT = int(RAW_AMOUNT / SHOP_DATA['amount'])
-            EARNED = int(SHOP_DATA['price'] * BULK_AMOUNT)
-            BUYER = EVENT_DATA['buyer']
+            EARNED: str
+            BUYER: str
+            
+            if buying: # shop BOUGHT item
+                EARNED = f'-{int(SHOP_DATA['price'] * BULK_AMOUNT)}'
+                BUYER = EVENT_DATA['seller']
+            else: # shop SOLD item
+                EARNED = f'+{int(SHOP_DATA['price'] * BULK_AMOUNT)}'
+                BUYER = EVENT_DATA['buyer']
             
             buyer_info = await get_player_info(BUYER)
             BUYER_DISCORD = f', {EMOTE_DISCORD} ID: {buyer_info['discord']} ' if buyer_info.get('discord') is not None else ''
@@ -1619,9 +1626,9 @@ async def on_shop_sold_item(EVENT_DATA, DISCORD_ID, USERNAME):
             BUYER_NATION_RANK = 'Ruler of ' if buyer_info['status']['isKing'] else ''
             
             OWNER_STR  = f'**OWNER:** {USERNAME}'# f'**OWNER:** <@{DISCORD_ID}>'#f'**OWNER:** {USERNAME}'
-            SOLD_STR   = f'**SOLD:** __{RAW_AMOUNT}x {ITEM_NAME}__ *({BULK_AMOUNT}x bulk)*'
-            STOCK_STR  = f'**REMAINING STOCK: __{STOCK}__**'
-            EARNED_STR = f'**EARNED: +{EARNED}** {EMOTE_GOLD}'
+            SOLD_STR   = f'**SOLD:** __{RAW_AMOUNT}x {ITEM_NAME}__ *({BULK_AMOUNT}x bulk)*' if not buying else f'**BOUGHT:** __{RAW_AMOUNT}x {ITEM_NAME}__ *({BULK_AMOUNT}x bulk)*'
+            STOCK_STR  = f'**REMAINING {'STOCK' if not buying else 'SPACE'}: __{STOCK}__**'
+            EARNED_STR = f'**{'EARNED' if not buying else 'SPENT'}: {EARNED}** {EMOTE_GOLD}'
             BUYER_STR  = f'**BUYER: [**{EMOTE_MINECRAFT} {BUYER}{BUYER_DISCORD}**]**, (*{BUYER_TOWN_RANK}{BUYER_TOWN}*, **{BUYER_NATION_RANK}{BUYER_NATION}**)'
             
             # add entry to transactions database table and update the shop's stock
@@ -1660,7 +1667,7 @@ async def on_shop_sold_item(EVENT_DATA, DISCORD_ID, USERNAME):
                     f'{BUYER_STR}'
                 ]
                 color = discord.Color.green() if int(STOCK) > 0 else discord.Color.red()
-                embed = create_embed(lines, title='SHOP SOLD ITEM', color=color)
+                embed = create_embed(lines, title='SHOP SOLD ITEM' if not buying else 'SHOP BOUGHT ITEM', color=color)
                 
                 log_channel = await get_shop_log_channel(guild_id)
                 await log_channel.send(content=STOCK_WARNING, embed=embed)
