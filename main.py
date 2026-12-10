@@ -841,7 +841,9 @@ async def register_user(interaction: discord.Interaction, name: str, emc_key: st
     try:
         response = requests.get(f'https://api.mojang.com/users/profiles/minecraft/{name}')
         if response.status_code == 200:
-            mc_id = str(uuid.UUID(response.json()['id']))
+            rspns_json = response.json()
+            mc_id = str(uuid.UUID(rspns_json['id']))
+            name = rspns_json['name']
         elif response.status_code == 404:
             log(f'Minecraft username INVALID for {dc_id}')
             
@@ -916,6 +918,7 @@ async def register_user(interaction: discord.Interaction, name: str, emc_key: st
 async def unregister_user(interaction: discord.Interaction):
     if interaction.guild_id is None: return
     global SSE_USERS_TO_CONNECT
+    global SSE_DISCONNECTED_USERS
     
     dc_id = interaction.user.id
     
@@ -928,18 +931,17 @@ async def unregister_user(interaction: discord.Interaction):
                 with conn:
                     cursor = conn.cursor()
                     
-                    # TODO: add removal of user from other databases
                     cursor.execute("DELETE FROM users WHERE id = ?", (db_id,))
                     cursor.execute("DELETE FROM shops WHERE owner_id = ?", (db_id,))
-                    #"SELECT * FROM shops, users WHERE shops.user_id = users.id AND users.minecraft_username = thebooshy"
-                    # TODO: REMOVE ALL SHOPS OWNED BY USER
             
             log(f'Completed unregistration of user {db_id} ({dc_id})')
             await interaction.response.send_message(content=f'You have been successfully unregistered from QuickShop data tracking.', ephemeral=True)
             
+            # wrap in try except in case user wasn't in either list
             try:
                 if len(get_guilds_user_registered_in(discord_id=dc_id)) <= 0:
                     SSE_USERS_TO_CONNECT.pop(SSE_USERS_TO_CONNECT.index(dc_id))
+                    SSE_DISCONNECTED_USERS.pop(SSE_DISCONNECTED_USERS.index(dc_id))
             except:
                 pass
         else:
@@ -1483,6 +1485,7 @@ async def get_server_status_loop():
             count %= MAX_COUNT
             await asyncio.sleep(60)
         except Exception as e:
+            count = 0
             log(f'FAILED IN get_server_status_loop: {e}')
 
 #    {[=== SSE MANAGEMENT ===]}
