@@ -3,6 +3,7 @@ from discord import app_commands
 from discord.ext import commands
 import json
 import sqlite3
+import csv
 from contextlib import closing
 import httpx
 import requests
@@ -551,6 +552,12 @@ async def _help_autocomplete(interaction: discord.Interaction, text: str):
         app_commands.Choice(name='settings', value='settings')
     ]
 
+async def _export_table_autocomplete(interaction: discord.Interaction, text: str):
+    return [
+        app_commands.Choice(name='Transactions', value='transactions'),
+        app_commands.Choice(name='Shops', value='shops')
+    ]
+
 #    {[=== MISC. ===]}
 
 async def schedule_delayed_task(delay: float, func, asynchronous: bool = False, *args):
@@ -612,7 +619,7 @@ def log(*content):
 #    {[=== SERVER SETUP ===]}
 
 # change shop logging channel
-@bot.tree.command(name='setlogchannel', description='Sets the shop logging channel to the current channel')
+@bot.tree.command(name='setlogchannel', description='ADMIN ONLY. Sets the shop logging channel to the current channel')
 @commands.has_guild_permissions(administrator=True)
 async def change_log_channel(interaction: discord.Interaction):
     if interaction.guild is None or interaction.guild_id is None or interaction.channel_id is None:
@@ -628,7 +635,7 @@ async def change_log_channel(interaction: discord.Interaction):
         await interaction.response.send_message(f'Unknown error occurred while changing shop log channel.', ephemeral=True)
 
 # change vote logging channel
-@bot.tree.command(name='setvotechannel', description='Sets the vote party logging channel to the current channel')
+@bot.tree.command(name='setvotechannel', description='ADMIN ONLY. Sets the vote party logging channel to the current channel')
 @commands.has_guild_permissions(administrator=True)
 async def change_vote_party_channel(interaction: discord.Interaction):
     if interaction.guild is None or interaction.guild_id is None or interaction.channel_id is None:
@@ -643,7 +650,7 @@ async def change_vote_party_channel(interaction: discord.Interaction):
         log(f'ERROR CHANGING LOG CHANNEL: {e}')
         await interaction.response.send_message(f'Unknown error occurred while changing vote log channel.', ephemeral=True)
 
-@bot.tree.command(name='setvoteping', description='Set how server members are pinged when a Vote Party is near.')
+@bot.tree.command(name='setvoteping', description='ADMIN ONLY. Set how server members are pinged when a Vote Party is near.')
 @commands.has_guild_permissions(administrator=True)
 @app_commands.describe(role_str = 'Enter [here] or [everyone] for @here/@everyone, or the [ID] of a custom role.')
 @app_commands.autocomplete(role_str = _change_vote_party_role_ping_autocomplete)
@@ -776,13 +783,19 @@ async def help(interaction: discord.Interaction, command: str = 'none'):
             'View the Cape Flattery Times\'s settings. Can only be used by a server member with Administrator permissions.',
             '**EXAMPLE USAGE**',
             '`/settings`'
+        ],
+        'exportdata': [
+            '** COMMAND: `exportdata`**',
+            'Export either Transactions or Shops data as .csv. Can only be used by a server member with Administrator permissions.',
+            '**EXAMPLE USAGE**',
+            '`/exportdata table:Transactions`'
         ]
     }
     msg = help_messages[command] if command in help_messages else help_messages['None']
     embed = create_embed(msg, title='Help', color=discord.Color.green())
     await interaction.response.send_message(embed=embed)
 
-@bot.tree.command(name='settings', description='View the current settings.')
+@bot.tree.command(name='settings', description='ADMIN ONLY. View the current settings.')
 @commands.has_guild_permissions(administrator=True)
 async def view_guild_config(interaction: discord.Interaction):
     if interaction.guild is None or interaction.guild_id is None or interaction.channel_id is None:
@@ -1375,6 +1388,67 @@ async def list_top_customers(interaction: discord.Interaction, name: str = '', c
         log(f'ERROR IN TOP SHOPPERS (parsing input and populating pages): {e}')
         await interaction.response.send_message(content=f'An error occurred parsing input(s). Check your command input(s) and try again.', ephemeral=True)
 
+@bot.tree.command(name='exportdata', description='ADMIN ONLY. Export either Transactions or Shops as a .csv')
+@commands.has_guild_permissions(administrator=True)
+@app_commands.autocomplete(table = _export_table_autocomplete)
+async def export_table_to_discord(interaction: discord.Interaction, table: str = ''):
+    if interaction.guild is None or interaction.guild_id is None or interaction.channel_id is None:
+        await interaction.response.send_message(f'Command was not used inside of a server\'s text channel. Enter a text channel in a server and try again.', ephemeral=True)
+        return
+
+    table = table.lower()
+    if table != 'transactions' and table != 'shops':
+        await interaction.response.send_message(f'No such table \"{table}\". Valid tables are \"Transactions\" or \"Shops\". Try again.', ephemeral=True)
+        return
+    file_name = f'{interaction.guild_id}_{table}.csv'
+
+    try:
+        with closing(sqlite3.connect(f'databases/{interaction.guild_id}.db')) as conn:
+            cursor = conn.cursor()
+            cursor.execute(f'SELECT * FROM {table}')
+            
+            with open(file=file_name, mode='w', newline='', encoding='utf-8') as file:
+                writer = csv.writer(file)
+                writer.writerow([col[0] for col in cursor.description])
+                writer.writerows(cursor)
+    except Exception as e:
+        await interaction.response.send_message(f'Error creating .csv file. Try again. If problem persists contact bot owner.', ephemeral=True)
+        log(f'ERROR CREATING .CSV FOR EXPORT: {e}')
+        return
+    
+    try:
+        await interaction.response.send_message(content=f'Exported data for {table}. Deleting in 5 minutes.', file=discord.File(file_name), delete_after=300)
+        os.remove(file_name)
+    except Exception as e:
+        log(f'ERROR SENDING .CSV FOR EXPORT: {e}')
+        return
+
+#    {[=== SHOP AREAS ===]}
+
+@bot.tree.command(name='createregion', description='Create a new shop region, used for organizing shops.')
+@app_commands.describe(
+    name = 'Name of the new region you are creating',
+    x1 = 'The X coordinate of the first corner of the region',
+    y1 = 'The Y coordinate of the first corner of the region',
+    z1 = 'The Z coordinate of the first corner of the region',
+    x2 = 'The X coordinate of the second corner of the region',
+    y2 = 'The Y coordinate of the second corner of the region',
+    z2 = 'The Z coordinate of the second corner of the region',
+)
+async def create_shop_region(interaction: discord.Interaction, name: str, x1: int, y1: int, z1: int, x2: int, y2: int, z2: int):
+    await interaction.response.send_message('Unimplemented', ephemeral=True)
+    pass
+
+@bot.tree.command(name='deleteregion', description='Delete a shop region.')
+@app_commands.describe(
+    name = 'Name of the region you are deleting'
+)
+async def delete_shop_region(interaction: discord.Interaction, name: str):
+    await interaction.response.send_message('Unimplemented', ephemeral=True)
+    pass
+
+
+
 
 #    /[===============]\
 #    {[=== GENERAL ===]}
@@ -1538,7 +1612,7 @@ async def sse_manager():
         except Exception as e:
             log(f'Error reconnecting user in sse manager: {e}')
         
-        await asyncio.sleep(5)
+        await asyncio.sleep(3)
         reconnect_timer -= 1
 
 # since each registered user has their own SSE Listener, we can tell who got what SSE just by passing their discord id every SSE
