@@ -584,7 +584,8 @@ def get_random_footer_line():
         return lines[picked]
 
 def create_progress_bar_str(num: int, max_num: int):
-    cur = math.floor((num / max_num) * 100)
+    real = (num / max_num) * 100
+    cur = math.floor(real)
     
     mod = 5
     
@@ -597,7 +598,7 @@ def create_progress_bar_str(num: int, max_num: int):
         darks = 1
     nones = math.floor(10 * (10/mod)) - fulls - darks - meds
     
-    return f'[`{'█' * fulls * 1}{'▓' * darks * 1}{'▒' * meds * 1}{'░' * nones * 1}`]'
+    return f'**[`{'█' * fulls * 1}{'▓' * darks * 1}{'▒' * meds * 1}{'░' * nones * 1}`] : `{real:.2f}%`**'
 
 def log(*content):
     now = dt.now()
