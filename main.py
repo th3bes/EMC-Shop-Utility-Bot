@@ -38,6 +38,7 @@ SSE_DISCONNECTED_USERS = []
 EMOTE_GOLD = os.getenv('EMOTE_GOLD')
 EMOTE_MINECRAFT = os.getenv('EMOTE_MINECRAFT')
 EMOTE_DISCORD = os.getenv('EMOTE_DISCORD')
+EMOTE_EARTHMC = os.getenv('EMOTE_EARTHMC')
 
 MAX_PAGE_LINES = 20
 
@@ -175,7 +176,7 @@ def create_embed(*content_lines, title: str = '', color: discord.Color = discord
     embed = discord.Embed(title=title, color=color)
     
     for line in content_lines:
-        embed.add_field(name='', value=line, inline=inline)
+        embed.add_field(name=line[0], value=line[1], inline=inline)
     
     return embed
 
@@ -685,110 +686,174 @@ async def change_vote_party_role_ping(interaction: discord.Interaction, role_str
 async def help(interaction: discord.Interaction, command: str = 'none'):
     help_messages = {
         'None': [
-            '**GENERAL**',
-            'If you want a detailed description of a given command, run `/help command:[command name]`',
-            '**SHOP LOGS**',
-            'To receive shop transaction logs, ensure a server admin has run the `/setlogchannel` command in the channel that you wish to receive logs in.',
-            'Additionally, all users who wish to track their shop transactions must run the /register command and provide their Minecraft username and EarthMC API key.',
-            '**VOTE PARTY**',
-            'To receive Vote Party notifications, ensure a server admin has run the `/setvotechannel` command in the channel that you with to receive notifications in.',
-            'Optionally, an admin can also run `/setvoteping` to set a custom role to be pinged when a Vote Party is near, instead of the default `@here`.'
-            
+            [
+                '**― GENERAL ―**',
+                'If you want a detailed description of a given command, run `/help command:[command name]`'
+            ],
+            [
+                '**― SHOP LOGS ―**',
+                'To receive shop transaction logs, ensure a server admin has run the `/setlogchannel` command in the channel that you wish to receive logs in.' + '\n' +
+                'Additionally, all users who wish to track their shop transactions must run the /register command and provide their Minecraft username and EarthMC API key.'
+            ],
+            [
+                '**― VOTE PARTY ―**',
+                'To receive Vote Party notifications, ensure a server admin has run the `/setvotechannel` command in the channel that you with to receive notifications in.' + '\n' +
+                'Optionally, an admin can also run `/setvoteping` to set a custom role to be pinged when a Vote Party is near, instead of the default `@here`.'
+            ]
         ],
         'register': [
-            '**COMMAND: `register`**',
-            'Use to link your Discord account to shop tracking services in *this* Discord server. If you wish to be tracked on a different Discord server, you must `/register` there as well.',
-            '**ARGUMENTS**',
-            '***name***\nYour Minecraft username',
-            '***emc_key***\nYour EarthMC API Key. In EarthMC, run `/api key create` or `/api key copy` to get your key.',
-            '**EXAMPLE USAGE**',
-            '`/register name:Steve emc_key:[key goes here]`'
+            [
+                '**― COMMAND: `register` ―**',
+                'Use to link your Discord account to shop tracking services in *this* Discord server. If you wish to be tracked on a different Discord server, you must `/register` there as well.'
+            ],
+            [
+                '**― ARGUMENTS ―**',
+                '***name***\nYour Minecraft username.' + '\n' +
+                '***emc_key***\nYour EarthMC API Key. In EarthMC, run `/api key create` or `/api key copy` to get your key.'
+            ],
+            [
+                '**― EXAMPLE USAGE ―**',
+                '`/register name:Steve emc_key:[key goes here]`'
+            ]
         ],
         'unregister': [
-            '**COMMAND: `unregister`**',
-            'Use to unlink your Discord account from shop tracking services in *this* Discord server. If you with to stop being tracked on other previously registered Discord servers, you must `/unregister` there as well.',
-            '**EXAMPLE USAGE**',
-            '`/unregister`'
+            [
+                '**― COMMAND: `unregister` ―**',
+                'Use to unlink your Discord account from shop tracking services in *this* Discord server. If you with to stop being tracked on other previously registered Discord servers, you must `/unregister` there as well.'
+            ],
+            [
+                '**― EXAMPLE USAGE ―**',
+                '`/unregister`'
+            ]
         ],
         'refreshshops': [
-            '**COMMAND: `refreshshops`**',
-            'Use to refresh the Bot\'s information on your shops. Only useable once every 30 minutes.',
-            'It is recommended to only run this command after completing restocking shops.',
-            '**EXAMPLE USAGE**',
-            '`/refreshshops`'
+            [
+                '**― COMMAND: `refreshshops` ―**',
+                'Use to refresh the Bot\'s information on your shops. Only useable once every 30 minutes.' + '\n' +
+                'It is recommended to only run this command after completing restocking shops.'
+            ],
+            [
+                '**― EXAMPLE USAGE ―**',
+                '`/refreshshops`'
+            ]
         ],
         'shopalias': [
-            '**COMMAND: `shopalias`**',
-            'Use to set a custom name for a shop\'s item when it is displayed in other commands.',
-            'For example, you may want to set your Enchanted Book shops to be the name of their Enchantment.',
-            '**ARGUMENTS**',
-            '***alias***\nA custom name for the shop\'s item',
-            '***pos_x***\nThe shop BARREL\'S X coordinate.',
-            '***pos_y***\nThe shop BARREL\'S Y coordinate.',
-            '***pos_z***\nThe shop BARREL\'S Z coordinate.',
-            '**EXAMPLE USAGE**',
-            '`/shopalias alias:Unbreaking 3 pos_x:512 pos_y:70 pos_z:-256`'
+            [
+                '**― COMMAND: `shopalias` ―**',
+                'Use to set a custom name for a shop\'s item when it is displayed in other commands.' + '\n' +
+                'For example, you may want to set your Enchanted Book shops to be the name of their Enchantment.'
+            ],
+            [
+                '**― ARGUMENTS ―**',
+                '***alias***\nA custom name for the shop\'s item.' + '\n' +
+                '***pos_x***\nThe shop BARREL\'S X coordinate.' + '\n' +
+                '***pos_y***\nThe shop BARREL\'S Y coordinate.' + '\n' +
+                '***pos_z***\nThe shop BARREL\'S Z coordinate.'
+            ],
+            [
+                '**― EXAMPLE USAGE ―**',
+                '`/shopalias alias:Unbreaking 3 pos_x:512 pos_y:70 pos_z:-256`'
+            ]
         ],
         'outofstock': [
-            '**COMMAND: `outofstock`**',
-            'Returns a list of all of your (or the specified user\'s) out of stock shops.'
-            '**ARGUMENTS**',
-            '***name***\nOptional. The Minecraft username of the shop holder you wish to get instead of yourself. `ALL` to get out of stock shops for all registered users.',
-            '**EXAMPLE USAGE**',
-            '`/outofstock name:ALL`'
+            [
+                '**― COMMAND: `outofstock` ―**',
+                'Returns a list of all of your (or the specified user\'s) out of stock shops.'
+            ],
+            [
+                '**― ARGUMENTS ―**',
+                '***name***\nOptional. The Minecraft username of the shop holder you wish to get instead of yourself. `ALL` to get out of stock shops for all registered users.'
+            ],
+            [
+                '**― EXAMPLE USAGE ―**',
+                '`/outofstock name:ALL`'
+            ]
         ],
         'listshops': [
-            '**COMMAND: `listshops`**',
-            'Returns a list of all of your (or the specified user\'s) shops, including their stock and item names.',
-            '**ARGUMENTS**',
-            '***name***\nOptional. The name of the shop holder you wish to get instead of yourself. `ALL` to get list of all shops for all registered users.',
-            '***sorting***\nOptional. Use to sort the shops by various methods.',
-            '**EXAMPLE USAGE**',
-            '`/listshops name:ALL sorting:ITEM A-Z`'
+            [
+                '**― COMMAND: `listshops` ―**',
+                'Returns a list of all of your (or the specified user\'s) shops, including their stock and item names.'
+            ],
+            [   '**― ARGUMENTS ―**',
+                '***name***\nOptional. The name of the shop holder you wish to get instead of yourself. `ALL` to get list of all shops for all registered users.' + '\n' +
+                '***sorting***\nOptional. Use to sort the shops by various methods.'
+            ],
+            [
+                '**― EXAMPLE USAGE ―**',
+                '`/listshops name:ALL sorting:ITEM A-Z`'
+            ]
         ],
         'topcustomers': [
-            '**COMMAND: `topcustomers`**',
-            'Returns a list of all customers sorted by either how many unique Transactions they have or by their total Gold Spent. Can also sort within a range of two dates.',
-            '**ARGUMENTS**',
-            '***name***\nOptional. The name of the shop holder you wish to get instead of yourself. `ALL` to get list of customers for all registered users.',
-            '***criteria***\nOptional. Sort the list of customers by either `Transaction` or `Gold Spent`. Defaults to `Transactions`.',
-            '***amount***\nOptional. The maximum size of the list of customers. Defaults to 10. Set to an arbitrarily high number to get list that includes all customers recorded.',
-            '***start_date***\nOptional. DD/MM/YYYY. The date to start counting data from. Default value is the start of records.',
-            '***end_date***\nOptional. DD/MM/YYYY. The date to end counting data from. Default value is the end of records.',
-            '**EXAMPLE USAGE**',
-            '`/topcustomers name:ALL criteria:Gold Spent amount:20 start_date:1/9/2026 end_date:14/9/2026`'
+            [
+                '**― COMMAND: `topcustomers` ―**',
+                'Returns a list of all customers sorted by either how many unique Transactions they have or by their total Gold Spent. Can also sort within a range of two dates.'
+            ],
+            [
+                '**― ARGUMENTS ―**',
+                '***name***\nOptional. The name of the shop holder you wish to get instead of yourself. `ALL` to get list of customers for all registered users.' + '\n' +
+                '***criteria***\nOptional. Sort the list of customers by either `Transaction` or `Gold Spent`. Defaults to `Transactions`.' + '\n' +
+                '***amount***\nOptional. The maximum size of the list of customers. Defaults to 10. Set to an arbitrarily high number to get list that includes all customers recorded.' + '\n' +
+                '***start_date***\nOptional. DD/MM/YYYY. The date to start counting data from. Default value is the start of records.' + '\n' +
+                '***end_date***\nOptional. DD/MM/YYYY. The date to end counting data from. Default value is the end of records.'
+            ],
+            [
+                '**― EXAMPLE USAGE ―**',
+                '`/topcustomers name:ALL criteria:Gold Spent amount:20 start_date:1/9/2026 end_date:14/9/2026`'
+            ]
         ],
         'setlogchannel': [
-            '** COMMAND: `setlogchannel`**',
-            'Sets the channel where shop transaction logs are sent to the channel it is used in. Can only be used by a server member with Administrator permissions.',
-            '**EXAMPLE USAGE**',
-            '`/setlogchannel`'
+            [
+                '**― COMMAND: `setlogchannel` ―**',
+                'Sets the channel where shop transaction logs are sent to the channel it is used in. Can only be used by a server member with Administrator permissions.'
+            ],
+            [
+                '**― EXAMPLE USAGE ―**',
+                '`/setlogchannel`'
+            ]
         ],
         'setvotechannel': [
-            '** COMMAND: `setvotechannel`**',
-            'Sets the channel where vote party logs are sent to the channel it is used in. Can only be used by a server member with Administrator permissions.',
-            '**EXAMPLE USAGE**',
-            '`/setvotechannel`'
+            [
+                '**― COMMAND: `setvotechannel` ―**',
+                'Sets the channel where vote party logs are sent to the channel it is used in. Can only be used by a server member with Administrator permissions.'
+            ],
+            [
+                '**― EXAMPLE USAGE ―**',
+                '`/setvotechannel`'
+            ]
         ],
         'setvoteping': [
-            '** COMMAND: `setvoteping`**',
-            'Sets the role that gets pinged when a Vote Party is near. Can only be used by a server member with Administrator permissions.',
-            '**ARGUMENTS**',
-            '***role_str***\nThe name/id of the role to ping. Can accept [here] and [everyone] in addition to any role in the server.'
-            '**EXAMPLE USAGE**',
-            '`/setvoteping role_str:here`'
+            [
+                '**― COMMAND: `setvoteping` ―**',
+                'Sets the role that gets pinged when a Vote Party is near. Can only be used by a server member with Administrator permissions.'
+            ],
+            [
+                '**― ARGUMENTS ―**',
+                '***role_str***\nThe name/id of the role to ping. Can accept [here] and [everyone] in addition to any role in the server.'
+            ],
+            [
+                '**― EXAMPLE USAGE ―**',
+                '`/setvoteping role_str:here`'
+            ]
         ],
         'settings': [
-            '** COMMAND: `setvoteping`**',
-            'View the Cape Flattery Times\'s settings. Can only be used by a server member with Administrator permissions.',
-            '**EXAMPLE USAGE**',
-            '`/settings`'
+            [
+                '**― COMMAND: `setvoteping` ―**',
+                'View the Cape Flattery Times\'s settings. Can only be used by a server member with Administrator permissions.'
+            ],
+            [
+                '**― EXAMPLE USAGE ―**',
+                '`/settings`'
+            ]
         ],
         'exportdata': [
-            '** COMMAND: `exportdata`**',
-            'Export either Transactions or Shops data as .csv. Can only be used by a server member with Administrator permissions.',
-            '**EXAMPLE USAGE**',
-            '`/exportdata table:Transactions`'
+            [
+                '**― COMMAND: `exportdata` ―**',
+                'Export either Transactions or Shops data as .csv. Can only be used by a server member with Administrator permissions.'
+            ],
+            [
+                '**― EXAMPLE USAGE ―**',
+                '`/exportdata table:Transactions`'
+            ]
         ]
     }
     msg = help_messages[command] if command in help_messages else help_messages['None']
@@ -818,13 +883,20 @@ async def view_guild_config(interaction: discord.Interaction):
             except ValueError:
                 vp_role = 'None'
         
-        embed = create_embed([
-            '**Shop Settings:**',
-            f'* Shop Log Channel: <#{settings['shop_log_channel_id']}>\n  * /setlogchannel',
-            '**Vote Party Settings:**',
-            f'* Vote Party Channel: <#{settings['vote_party_channel_id']}>\n  * /setvotechannel',
-            f'* Vote Party Role Ping: {vp_role}'
-        ], title='Cape Flattery Times Settings', color=discord.Color.light_grey())
+        embed = create_embed(
+            [
+                [
+                    '**― Shop Settings: ―**',
+                    f'* Shop Log Channel: <#{settings['shop_log_channel_id']}>\n  * `/setlogchannel`'
+                ],
+                [
+                    '**― Vote Party Settings: ―**',
+                    f'* Vote Party Channel: <#{settings['vote_party_channel_id']}>\n  * `/setvotechannel`' + '\n' +
+                    f'* Vote Party Role Ping: {vp_role}'
+                ]
+            ],
+            title='Cape Flattery Times Settings', color=discord.Color.light_grey()
+        )
         
         await interaction.response.send_message('', embed=embed)
     except Exception as e:
@@ -1474,7 +1546,6 @@ async def get_server_status_loop():
     count = 3
     votesRemainingHistory = [0, 0, 0, 0, 0] # amount of votes remaining per minute for the last 5 minutes
     lastVoteCount = None
-    LINE = '================================================================='
     
     while True:
         try:
@@ -1529,15 +1600,22 @@ async def get_server_status_loop():
                 
                 delete_time = 60 * update_minutes
                 
-                embed = create_embed([
-                    f'{create_progress_bar_str(5000-curVotesRemaining, 5000)}',
-                    f'Votes Per Minute: *{votesPerMinute:.2f}*',
-                    next_update_str,
-                    '',
-                    '**Vote Sites:**',
-                    vote_sites_str_1,
-                    vote_sites_str_2
-                ], title=f'{curVotesRemaining} Votes Remaining', color=discord.Color.green())
+                embed = create_embed(
+                    [
+                        [
+                            '**― Vote Progress ―**',
+                            f'{create_progress_bar_str(5000-curVotesRemaining, 5000)}' + '\n' +
+                            f'Votes Per Minute: *{votesPerMinute:.2f}*' + '\n' +
+                            next_update_str
+                        ],
+                        [
+                            '**― Vote Sites ―**',
+                            vote_sites_str_1 + '\n' +
+                            vote_sites_str_2
+                        ]
+                    ],
+                    title=f'{curVotesRemaining} Votes Remaining', color=discord.Color.green()
+                )
                 embed.set_footer(text=get_random_footer_line())
                 
                 await send_message_to_all_servers('', 'vote', delete_after=delete_time, embed=embed, ping=EMERGENCY_PING)
@@ -1548,10 +1626,16 @@ async def get_server_status_loop():
                 timestamp = round(dt.now(timezone.utc).timestamp())
                 TIME = f'<t:{timestamp}>, <t:{timestamp}:R>'
                 
-                embed = create_embed([
-                    f'{create_progress_bar_str(5000, 5000)}',
-                    f'{TIME}'
-                ], title=f'{EMOTE_GOLD} VOTE PARTY OCCURRED {EMOTE_GOLD}', color=discord.Color.yellow())
+                embed = create_embed(
+                    [
+                        [
+                            '**― Vote Progress ―**',
+                            f'{create_progress_bar_str(5000, 5000)}' + '\n' +
+                            f'{TIME}'
+                        ]
+                    ],
+                    title=f'{EMOTE_GOLD} VOTE PARTY OCCURRED {EMOTE_GOLD}', color=discord.Color.yellow()
+                )
                 embed.set_footer(text=f'bruh moment')
                 
                 await send_message_to_all_servers('', 'vote', embed=embed)
@@ -1694,17 +1778,17 @@ async def on_shop_transaction(EVENT_DATA, DISCORD_ID: int, USERNAME: str, buying
                 BUYER = EVENT_DATA['buyer']
             
             buyer_info = await get_player_info(BUYER)
-            BUYER_DISCORD = f', {EMOTE_DISCORD} ID: {buyer_info['discord']} ' if buyer_info.get('discord') is not None else ''
+            BUYER_DISCORD = f'\n{EMOTE_DISCORD} `{buyer_info['discord']}` ' if buyer_info.get('discord') is not None else ''
             BUYER_TOWN = buyer_info['town']['name'] if buyer_info['status']['hasTown'] == True else 'Townless' # not sure if this'll work at all
             BUYER_NATION = buyer_info['nation']['name'] if buyer_info['status']['hasNation'] == True else 'Nationless' # not sure if this'll work at all
             BUYER_TOWN_RANK = 'Mayor of ' if buyer_info['status']['isMayor'] else ''
             BUYER_NATION_RANK = 'Ruler of ' if buyer_info['status']['isKing'] else ''
             
             OWNER_STR  = f'**OWNER:** {USERNAME}'# f'**OWNER:** <@{DISCORD_ID}>'#f'**OWNER:** {USERNAME}'
-            SOLD_STR   = f'**SOLD:** __{RAW_AMOUNT}x {ITEM_NAME}__ *({BULK_AMOUNT}x bulk)*' if not buying else f'**BOUGHT:** __{RAW_AMOUNT}x {ITEM_NAME}__ *({BULK_AMOUNT}x bulk)*'
+            SOLD_STR   = f'**SOLD:** __{RAW_AMOUNT}x {ITEM_NAME}__ ***({BULK_AMOUNT}x bulk)***' if not buying else f'**BOUGHT:** __{RAW_AMOUNT}x {ITEM_NAME}__ ***({BULK_AMOUNT}x bulk)***'
             STOCK_STR  = f'**REMAINING {'STOCK' if not buying else 'SPACE'}: __{STOCK}__**'
             EARNED_STR = f'**{'EARNED' if not buying else 'SPENT'}: {EARNED}** {EMOTE_GOLD}'
-            BUYER_STR  = f'**BUYER: [**{EMOTE_MINECRAFT} {BUYER}{BUYER_DISCORD}**]**, (*{BUYER_TOWN_RANK}{BUYER_TOWN}*, **{BUYER_NATION_RANK}{BUYER_NATION}**)'
+            BUYER_STR  = f'{EMOTE_MINECRAFT} `{BUYER}`{BUYER_DISCORD}\n*{EMOTE_EARTHMC} {BUYER_TOWN_RANK}{BUYER_TOWN}*, **{BUYER_NATION_RANK}{BUYER_NATION}**'
             
             # add entry to transactions database table and update the shop's stock
             try:
@@ -1733,17 +1817,27 @@ async def on_shop_transaction(EVENT_DATA, DISCORD_ID: int, USERNAME: str, buying
             
             # send message to Discord Log
             try:
-                lines = [
-                    f'{TIME}',
-                    f'{OWNER_STR}',
-                    f'{SOLD_STR}',
-                    f'{STOCK_STR}',
-                    f'{EARNED_STR}',
-                    f'{BUYER_STR}'
-                ]
                 color = discord.Color.green() if int(STOCK) > 0 else discord.Color.red()
-                embed = create_embed(lines, title='SHOP SOLD ITEM' if not buying else 'SHOP BOUGHT ITEM', color=color)
-                
+                embed = create_embed(
+                    [
+                        [
+                            f'{TIME}',
+                            ''
+                        ],
+                        [
+                            '**― Transaction Info ―**',
+                            f'{OWNER_STR}' + '\n' +
+                            f'{SOLD_STR}' + '\n' +
+                            f'{STOCK_STR}' + '\n' +
+                            f'{EARNED_STR}'
+                        ],
+                        [
+                            '**― Buyer ―**',
+                            f'{BUYER_STR}'
+                        ]
+                    ],
+                    title='SHOP SOLD ITEM' if not buying else 'SHOP BOUGHT ITEM', color=color
+                )
                 log_channel = await get_shop_log_channel(guild_id)
                 await log_channel.send(content=STOCK_WARNING, embed=embed)
                 log(f'{USERNAME} SHOP: SENT TRANSACTION LOG')
